@@ -1,0 +1,6 @@
+openai-whisper
+argostranslate
+torch
+pydantic
+tqdm
+moviepy
