@@ -1,77 +1,151 @@
 import os
 import time
 from tqdm import tqdm
-from typing import List
+from typing import List, Union, Optional
 from app.services.transcriber import TranscriptionService
 from app.services.translator import TranslationService
 from app.services.video_processor import VideoProcessor
 from app.utils.srt_formatter import SRTFormatter
 from app.utils.estimation import TimeEstimator
+from app.utils.history import HistoryLogger
+
+VALID_EXTENSIONS = ('.mp4', '.mkv', '.avi', '.mov', '.webm', '.flv', '.wmv')
 
 class BatchSubtitleManager:
     """
-    Manages the mass processing of video files with progress tracking,
-    time estimation, and user confirmation.
+    Manages the mass or single processing of video files with progress tracking,
+    time estimation, user confirmation, and history logging.
     """
 
-    def __init__(self, input_dir: str, output_dir: str):
-        self.input_dir = input_dir
+    def __init__(
+        self, 
+        source: Union[str, List[str]], 
+        output_dir: str,
+        model_name: str = "base"
+    ):
+        """
+        Args:
+            source: Directory path, single video file path, or list of video file paths.
+            output_dir: Directory where generated subtitles and videos are saved.
+            model_name: Whisper model size ('base', 'small', 'medium', 'large-v3').
+        """
         self.output_dir = output_dir
         os.makedirs(output_dir, exist_ok=True)
         
-        print("🤖 Initializing AI Models (this may take a moment)...")
-        self.transcriber = TranscriptionService(model_name="base")
+        self.files = self._resolve_files(source)
+        self.history_logger = HistoryLogger(
+            history_file=os.path.join(os.getcwd(), "history.txt"),
+            log_file=os.path.join(os.getcwd(), "app.log")
+        )
+        
+        print(f"🤖 Initializing AI Models ({model_name} on CUDA/CPU)...")
+        self.transcriber = TranscriptionService(model_name=model_name)
         self.translator = TranslationService(source="en", target="pl")
         self.video_proc = VideoProcessor()
         self.formatter = SRTFormatter()
 
-    def get_files(self) -> List[str]:
-        """Returns a list of supported video files from the input directory."""
-        valid_ext = ('.mp4', '.mkv', '.avi', '.mov')
-        return [f for f in os.listdir(self.input_dir) if f.lower().endswith(valid_ext)]
+    def _resolve_files(self, source: Union[str, List[str]]) -> List[str]:
+        """Resolves full paths of all valid video files from source."""
+        if isinstance(source, list):
+            return [os.path.abspath(f) for f in source if os.path.isfile(f) and f.lower().endswith(VALID_EXTENSIONS)]
+        
+        if isinstance(source, str):
+            clean_source = source.strip('"').strip("'").strip()
+            if os.path.isfile(clean_source):
+                return [os.path.abspath(clean_source)]
+            elif os.path.isdir(clean_source):
+                resolved = []
+                for root, _, files in os.walk(clean_source):
+                    for f in files:
+                        if f.lower().endswith(VALID_EXTENSIONS):
+                            resolved.append(os.path.abspath(os.path.join(root, f)))
+                return resolved
+        return []
 
     def process_all(self):
         """
-        Main entry point for batch processing. 
-        Includes estimation, confirmation, and progress bar.
+        Main entry point for batch/single processing. 
+        Includes estimation, confirmation, progress bar, and history logging.
         """
-        files = self.get_files()
-        if not files:
-            print("❌ No videos found in 'input_videos/' folder.")
+        if not self.files:
+            print("❌ No valid video files found to process.")
             return
 
-        # Prepare full paths for duration checking
-        full_paths = [os.path.join(self.input_dir, f) for f in files]
+        print("\n⏳ Analyzing files to estimate time...")
+        total_video_seconds = TimeEstimator.get_total_duration(self.files)
+        est_seconds = TimeEstimator.estimate_processing_time(total_video_seconds)
         
-        print("⏳ Analyzing files to estimate time...")
-        est_seconds = TimeEstimator.estimate_batch_time(full_paths)
-        
+        video_mins = int(total_video_seconds // 60)
+        video_secs = int(total_video_seconds % 60)
+        est_mins = int(est_seconds // 60)
+        est_secs = int(est_seconds % 60)
+
         print(f"\n--- 📦 BATCH PROCESSOR ---")
-        print(f"📁 Files: {len(files)}")
-        print(f"🕒 Total video length: ~{est_seconds // 48} min") # approx
-        print(f"⏳ Estimated processing: ~{est_seconds // 60} minutes.")
+        print(f"📁 Files to process: {len(self.files)}")
+        print(f"🕒 Total video duration: ~{video_mins} min {video_secs} s")
+        print(f"⏳ Estimated processing time: ~{est_mins} min {est_secs} s")
+        print(f"📂 Output directory: {os.path.abspath(self.output_dir)}")
         
         # User Confirmation
-        confirm = input("🚀 Do you want to proceed? (y/n): ")
+        confirm = input("\n🚀 Do you want to proceed? (y/n): ")
         if confirm.lower() != 'y':
             print("Aborted by user.")
             return
 
-        print("\nProcessing started...")
-        # tqdm creates a persistent progress bar at the bottom
-        for filename in tqdm(files, desc="Total Batch Progress", unit="file"):
-            start_time = time.time()
-            
-            # Using tqdm.write to print status without breaking the progress bar
-            tqdm.write(f"▶️ Current task: {filename}")
-            self._process_single_file(filename)
-            
-            elapsed = (time.time() - start_time) / 60
-            tqdm.write(f"✅ Finished {filename} in {elapsed:.1f} min.\n")
+        print("\n🚀 Processing started...\n")
+        successful_count = 0
+        failed_count = 0
 
-    def _process_single_file(self, filename: str):
+        for file_path in tqdm(self.files, desc="Total Progress", unit="file"):
+            filename = os.path.basename(file_path)
+            start_time = time.time()
+            tqdm.write(f"▶️ Processing: {filename}")
+
+            try:
+                outputs = self._process_single_file(file_path)
+                elapsed = time.time() - start_time
+                elapsed_min = elapsed / 60
+                
+                # Get video duration
+                dur = TimeEstimator.get_video_duration(file_path)
+                
+                # Record in history.txt & app.log
+                self.history_logger.record_entry(
+                    file_path=file_path,
+                    video_duration_seconds=dur,
+                    elapsed_seconds=elapsed,
+                    device_name=self.transcriber.device_description,
+                    model_name=self.transcriber.model_name,
+                    status="SUKCES",
+                    outputs=outputs
+                )
+                
+                tqdm.write(f"✅ Finished {filename} in {elapsed_min:.1f} min ({elapsed:.0f}s).\n")
+                successful_count += 1
+            except Exception as e:
+                elapsed = time.time() - start_time
+                dur = TimeEstimator.get_video_duration(file_path)
+                
+                self.history_logger.record_entry(
+                    file_path=file_path,
+                    video_duration_seconds=dur,
+                    elapsed_seconds=elapsed,
+                    device_name=self.transcriber.device_description,
+                    model_name=self.transcriber.model_name,
+                    status="BŁĄD",
+                    error_message=str(e)
+                )
+                tqdm.write(f"❌ Error processing {filename}: {e}\n")
+                failed_count += 1
+
+        print("\n" + "=" * 50)
+        print(f"🎉 Batch completed! Success: {successful_count}, Failed: {failed_count}")
+        print(f"📜 Detailed history saved to: {os.path.abspath('history.txt')}")
+        print("=" * 50)
+
+    def _process_single_file(self, in_path: str) -> dict:
         """Internal pipeline for a single file."""
-        in_path = os.path.join(self.input_dir, filename)
+        filename = os.path.basename(in_path)
         name = os.path.splitext(filename)[0]
         
         # 1. Transcription
@@ -100,3 +174,9 @@ class BatchSubtitleManager:
         tqdm.write("   [3/3] Merging into final MKV file...")
         out_vid = os.path.join(self.output_dir, f"{name}_subtitled.mkv")
         self.video_proc.embed_subtitles(in_path, en_srt, pl_srt, out_vid)
+
+        return {
+            "en_srt": en_srt,
+            "pl_srt": pl_srt,
+            "video": out_vid
+        }

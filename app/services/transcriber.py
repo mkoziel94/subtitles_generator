@@ -15,12 +15,26 @@ class TranscriptionService:
         Args:
             model_name: The size/type of the Whisper model (base/small).
         """
-        self._device = "cpu"
+        self._model_name = model_name
+        self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._device_description = f"GPU ({torch.cuda.get_device_name(0)})" if self._device == "cuda" else "CPU"
         
-        print(f"--- Loading Whisper model '{model_name}' on device: {self._device} ---")
-        #self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"--- Loading Whisper model '{model_name}' on device: {self._device.upper()} ---")
+        if self._device == "cuda":
+            print(f"⚡ Using GPU: {torch.cuda.get_device_name(0)}")
+        else:
+            print("⚠️ No CUDA GPU detected, falling back to CPU.")
+
         # Load model into memory (automatically downloads on first run)
         self._model = whisper.load_model(model_name, device=self._device)
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def device_description(self) -> str:
+        return self._device_description
 
     def transcribe(self, file_path: str) -> List[Dict[str, Any]]:
         """

@@ -222,3 +222,5 @@ input_videos/*
 
 output/*
 !output/.gitkeep
+
+history.txt

@@ -1,6 +1,12 @@
+# Install PyTorch with CUDA support (CUDA 12.8 for Python 3.14 & RTX 5080)
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch
+torchvision
+torchaudio
+
+# Core dependencies
 openai-whisper
 argostranslate
-torch
 pydantic
 tqdm
 moviepy

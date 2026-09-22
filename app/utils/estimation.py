@@ -1,6 +1,7 @@
 from moviepy import VideoFileClip
 import os
-from typing import List
+import torch
+from typing import List, Tuple
 
 class TimeEstimator:
     """
@@ -14,23 +15,34 @@ class TimeEstimator:
         """
         try:
             with VideoFileClip(file_path) as clip:
-                return clip.duration
+                return float(clip.duration) if clip.duration is not None else 0.0
         except Exception:
             return 0.0
 
     @classmethod
+    def get_total_duration(cls, file_paths: List[str]) -> float:
+        """
+        Calculates total video duration in seconds for a list of files.
+        """
+        total = 0.0
+        for path in file_paths:
+            total += cls.get_video_duration(path)
+        return total
+
+    @classmethod
+    def estimate_processing_time(cls, total_duration_seconds: float) -> int:
+        """
+        Calculates estimated processing time in seconds.
+        Factor: ~0.08x for GPU, ~0.8x for CPU.
+        """
+        speed_factor = 0.08 if torch.cuda.is_available() else 0.8
+        estimated_total = total_duration_seconds * speed_factor
+        return max(1, int(estimated_total))
+
+    @classmethod
     def estimate_batch_time(cls, file_paths: List[str]) -> int:
         """
-        Calculates total estimated time for a list of files.
-        
-        Assumption for CPU (Whisper 'base'): 
-        Processing takes ~0.8s for every 1.0s of video.
+        Legacy helper: returns estimated processing time in seconds.
         """
-        total_duration_seconds = 0
-        for path in file_paths:
-            total_duration_seconds += cls.get_video_duration(path)
-            
-        # 0.8 is the safety factor for CPU processing
-        # Adjust to 1.2 if your CPU is older
-        estimated_total = total_duration_seconds * 0.8
-        return int(estimated_total)
+        total_duration = cls.get_total_duration(file_paths)
+        return cls.estimate_processing_time(total_duration)

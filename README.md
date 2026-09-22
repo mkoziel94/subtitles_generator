@@ -1,31 +1,79 @@
 # 🎬 AI Video Subtitle Suite (Local & Batch)
 
-Professional tool for automated, local transcription and translation of video files. 
+Professional tool for automated, local speech transcription and translation of video files with NVIDIA GPU (CUDA) acceleration.
 
 ## 🌟 Key Features
-* **Batch Processing:** Scans an entire directory for video files.
-* **Dual Subtitles:** Generates English (original) and Polish (translated) SRT files.
-* **Video Integration:** Uses FFmpeg to embed subtitles into the final `.mkv` or `.mp4` file.
-* **Smart Estimation:** Calculates approximate processing time before starting.
-* **Privacy First:** 100% local execution. No data leaves your machine.
+* **Interactive Source Selection:** Process default folder (`input_videos/`), custom folder, or a single video file (with Drag & Drop support).
+* **Model Quality Selection:** Choose between Whisper models (`base`, `small`, `medium`, `large-v3`).
+* **GPU Acceleration (CUDA):** Utilizes NVIDIA GPU with FP16 precision for ultra-fast transcription.
+* **Dual Subtitles:** Generates both English (original) and Polish (translated) `.srt` files.
+* **Lossless Video Merging:** Embeds both subtitle tracks directly into a final `.mkv` container using FFmpeg.
+* **History & Logging:** Detailed tracking of all processed files in `history.txt` and technical diagnostics in `app.log`.
+* **Privacy First:** 100% local execution. No data ever leaves your machine.
+
+---
 
 ## 🛠 Prerequisites
-1.  **Python 3.10+**
-2.  **FFmpeg installed and in PATH** (Critical for video merging).
-3.  **Hardware:** Works on CPU; NVIDIA GPU (CUDA) recommended for speed.
+1. **Python 3.10+**
+2. **NVIDIA GPU** (recommended with CUDA drivers installed) or CPU fallback.
+3. **FFmpeg** (automatically detected from Python environment).
+
+---
 
 ## 🚀 Quick Start
-1.  **Install dependencies:**
-    ```bash
-    pip install -r requirements.txt
-    ```
-2.  **Place videos:** Drop your files into `/input_videos`.
-3.  **Run:** ```bash
-    python main.py
-    ```
+
+### 1. Activate Virtual Environment
+Open your terminal in the project directory:
+
+**Windows (PowerShell):**
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+**Windows (CMD / Git Bash):**
+```bash
+source .venv/Scripts/activate
+# or in CMD:
+.venv\Scripts\activate.bat
+```
+
+### 2. Install Dependencies
+```bash
+pip install -r requirements.txt
+```
+
+### 3. Run the Program
+
+#### Interactive Mode (Recommended)
+Simply run:
+```bash
+python main.py
+```
+You will be prompted to:
+1. Select source (`input_videos/`, custom folder, or specific video file).
+2. Select Whisper model (`base`, `small`, `medium`, `large-v3`).
+3. Confirm estimated processing time.
+
+#### CLI Mode (Direct Path)
+You can also specify a file or directory directly from the command line:
+```bash
+# Process a single video
+python main.py "D:\Movies\video.mp4" --model medium
+
+# Process a custom folder
+python main.py "D:\Series\Season 1" --model base
+```
+
+---
+
+## 📜 History & Logging
+- **`history.txt`**: Human-readable record of each processed file (date, filename, video duration, processing time, hardware used, status, output paths).
+- **`app.log`**: Detailed technical execution logs.
+
+---
 
 ## 📂 Output Structure
-The results are stored in the `/output` folder:
-- `filename_en.srt` (English captions)
-- `filename_pl.srt` (Polish translation)
-- `filename_subtitled.mkv` (Video with both subtitle tracks embedded)
+All generated files are saved in the `output/` directory (or specified `--output`):
+- `filename_en.srt` – Transcribed English subtitles
+- `filename_pl.srt` – Translated Polish subtitles
+- `filename_subtitled.mkv` – Video with embedded English & Polish subtitle tracks
